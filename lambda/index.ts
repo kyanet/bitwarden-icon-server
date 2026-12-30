@@ -43,6 +43,9 @@ export const handler = createHandler({
     throw new Error(`Official icon server returned ${response.status}`);
   },
 
+  // console.log は時刻などを前に付けるので、JSON として検索できるようそのまま書き出す
+  log: (entry) => void process.stdout.write(`${JSON.stringify(entry)}\n`),
+
   fetchIcon: (host, url, maxBytes) => fetchSiteIcon(host, url, maxBytes),
 
   async save(host, body, contentType, source) {

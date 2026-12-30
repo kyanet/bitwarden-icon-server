@@ -5,6 +5,7 @@ import {
   createHandler,
   type Dependencies,
   type IconSource,
+  type LogEntry,
   MAX_ANONYMOUS_ICON_BYTES,
   type RegisterEvent,
 } from "../lambda/handler";
@@ -23,8 +24,10 @@ interface Options {
 
 function setup(options: Options = {}) {
   const calls: string[] = [];
+  const logs: LogEntry[] = [];
   const saved: { host: string; body: Buffer; contentType: string; source: IconSource }[] = [];
   const deps: Dependencies = {
+    log: (entry) => void logs.push(entry),
     getKey: async () => (options.key === undefined ? KEY : options.key),
     officialHasIcon: async () => {
       calls.push("official");
@@ -40,7 +43,7 @@ function setup(options: Options = {}) {
       return options.saveResult ?? "registered";
     },
   };
-  return { handler: createHandler(deps), calls, saved };
+  return { handler: createHandler(deps), calls, saved, logs };
 }
 
 /** 鍵なし: favicon の URL だけを送る */
@@ -157,6 +160,24 @@ test("LAN の中のホストは、鍵ありの icon フィールドの画像だ�
     assert.deepEqual(calls, []);
     assert.equal(saved[0].host, host);
   }
+});
+
+test("結果をホスト名つきで記録し、鍵と URL は記録しない", async () => {
+  const { handler, logs } = setup();
+  await handler(anonymous());
+  await handler(keyed({ queryStringParameters: { kind: "custom" } }));
+  await handler(keyed({ headers: { authorization: "Bearer wrong-key" } }));
+  await handler(keyed({ pathParameters: { host: "../x\n" } }));
+  const host = "login.example.com";
+  assert.deepEqual(logs, [
+    { host, kind: "auto", withKey: false, result: "registered" },
+    { host, kind: "custom", withKey: true, result: "registered" },
+    { host, kind: "auto", withKey: true, result: "unauthorized" },
+    { host: null, kind: "auto", withKey: true, result: "invalid-host" },
+  ]);
+  const failing = setup({ official: new Error("503") });
+  await assert.rejects(failing.handler(anonymous()));
+  assert.equal(failing.logs[0].result, "error");
 });
 
 test("登録済み、置き換えの結果を返す", async () => {

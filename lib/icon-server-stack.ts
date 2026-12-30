@@ -139,6 +139,10 @@ export class IconServerStack extends Stack {
     distribution: cloudfront.Distribution,
     concurrency?: number,
   ) {
+    const logGroup = new logs.LogGroup(this, "RegisterLogs", {
+      retention: logs.RetentionDays.ONE_MONTH,
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
     const register = new NodejsFunction(this, "Register", {
       entry: join(__dirname, "../lambda/index.ts"),
       runtime: lambda.Runtime.NODEJS_24_X,
@@ -152,10 +156,7 @@ export class IconServerStack extends Stack {
         KEY_PARAMETER_NAME,
         OFFICIAL_ICON_SERVER,
       },
-      logGroup: new logs.LogGroup(this, "RegisterLogs", {
-        retention: logs.RetentionDays.ONE_MONTH,
-        removalPolicy: RemovalPolicy.DESTROY,
-      }),
+      logGroup,
     });
     register.addToRolePolicy(
       new iam.PolicyStatement({
@@ -171,6 +172,8 @@ export class IconServerStack extends Stack {
         ],
       }),
     );
+
+    new CfnOutput(this, "RegisterLogGroupName", { value: logGroup.logGroupName });
 
     const api = new HttpApi(this, "RegisterApi", {
       description: "Bitwarden icons: registration from the patched desktop app",

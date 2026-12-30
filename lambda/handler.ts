@@ -34,6 +34,16 @@ export interface Dependencies {
     contentType: string,
     source: IconSource,
   ): Promise<"registered" | "updated" | "exists">;
+  /** 登録の結果を残す。鍵と URL は渡さない */
+  log(entry: LogEntry): void;
+}
+
+export interface LogEntry {
+  /** ホスト名として正しくなければ null */
+  host: string | null;
+  kind: string;
+  withKey: boolean;
+  result: string;
 }
 
 /** 短い鍵は総当たりで破られうるので、登録されていても使わない */
@@ -75,10 +85,26 @@ function parseIconUrl(body: Buffer, host: string): URL | null {
  * - 鍵あり: 本文は画像そのもの。`?kind=custom` なら `icon` フィールドの画像として優先する。
  *
  * LAN の中だけのホストは、鍵ありの `kind=custom` に限って受け付ける。
- * ホスト名は保管庫の内容なので、ログに出さない。
  */
 export function createHandler(deps: Dependencies) {
   return async (event: RegisterEvent) => {
+    const host = event.pathParameters?.host ?? "";
+    const entry = {
+      host: isHostname(host) ? host : null,
+      kind: event.queryStringParameters?.kind === "custom" ? "custom" : "auto",
+      withKey: event.headers.authorization != null,
+    };
+    try {
+      const response = await handle(event);
+      deps.log({ ...entry, ...JSON.parse(response.body) });
+      return response;
+    } catch (error) {
+      deps.log({ ...entry, result: "error" });
+      throw error;
+    }
+  };
+
+  async function handle(event: RegisterEvent) {
     const { authorization } = event.headers;
     if (authorization != null && !isAuthorized(authorization, await deps.getKey())) {
       return respond(401, "unauthorized");
@@ -125,7 +151,7 @@ export function createHandler(deps: Dependencies) {
     return icon == null
       ? respond(422, "icon-not-found")
       : register(host, icon, "auto", async () => official);
-  };
+  }
 
   async function register(
     host: string,
