@@ -8,7 +8,7 @@ import {
   MAX_ANONYMOUS_ICON_BYTES,
   type RegisterEvent,
 } from "../lambda/handler";
-import { detectImageType, isPublicHostname, isSameSiteUrl, MAX_ICON_BYTES } from "../lambda/validate";
+import { detectImageType, isHostname, isPublicHostname, isSameSiteUrl, MAX_ICON_BYTES } from "../lambda/validate";
 
 const KEY = "test-key-0123456789abcdef";
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
@@ -144,6 +144,21 @@ test("公式が答えられないとき、icon フィールドの画像だけは
   assert.equal(saved[0].source, "custom");
 });
 
+test("LAN の中のホストは、鍵ありの icon フィールドの画像だけを、公式に問い合わせずに登録する", async () => {
+  for (const host of ["10.1.1.2", "nas.local", "router.home.arpa"]) {
+    const { handler, calls, saved } = setup();
+    const over = { pathParameters: { host } };
+    const custom = { ...over, queryStringParameters: { kind: "custom" } };
+    assert.equal((await handler(anonymous(over))).statusCode, 400);
+    assert.equal((await handler(anonymous(custom))).statusCode, 400);
+    assert.equal((await handler(keyed(over))).statusCode, 400);
+    assert.equal(saved.length, 0);
+    assert.equal((await handler(keyed(custom))).statusCode, 201);
+    assert.deepEqual(calls, []);
+    assert.equal(saved[0].host, host);
+  }
+});
+
 test("登録済み、置き換えの結果を返す", async () => {
   for (const saveResult of ["exists", "updated"] as const) {
     const response = await setup({ saveResult }).handler(keyed());
@@ -206,6 +221,12 @@ test("公開のホスト名だけを受け付ける", () => {
     `${"a".repeat(64)}.com`,
   ]) {
     assert.ok(!isPublicHostname(host), host);
+  }
+});
+
+test("S3 の別の場所を指せる名前は、LAN の中のホストとしても受け付けない", () => {
+  for (const host of ["", "nas", "..", "../x", "a/b.local", "10.1.1.2:8080", "[::1]", "NAS.local"]) {
+    assert.ok(!isHostname(host), host);
   }
 });
 

@@ -3,7 +3,7 @@ import { getDomain } from "tldts";
 /** パッチ版（kyanet/bitwarden-clients）の上限と同じ */
 export const MAX_ICON_BYTES = 512 * 1024;
 
-/** 外から見えないホスト。公開のサーバーに名前を置く意味がなく、社内や家の構成が漏れるだけなので断る */
+/** 外から見えないホスト。社内や家の構成が漏れるので、利用者が画像を指定したものだけを受け付ける */
 const PRIVATE_SUFFIXES = new Set([
   "local",
   "localhost",
@@ -21,17 +21,23 @@ const PRIVATE_SUFFIXES = new Set([
   "i2p",
 ]);
 
-/** 公開のホスト名か。IP アドレス、ポート付き、大文字、日本語のままのドメインは断る */
-export function isPublicHostname(host: string): boolean {
+/**
+ * `.` を含むホスト名か、IPv4 アドレスか。ポート付き、大文字、日本語のままのドメインは断る。
+ * `.` のない名前は、公式のクライアントがアイコンを取りに来ないので受け付けない。
+ */
+export function isHostname(host: string): boolean {
   const labels = host.split(".");
-  const tld = labels[labels.length - 1];
   return (
     host.length <= 253 &&
     labels.length >= 2 &&
-    labels.every((label) => /^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?$/.test(label)) &&
-    /^[a-z]/.test(tld) &&
-    !PRIVATE_SUFFIXES.has(tld)
+    labels.every((label) => /^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?$/.test(label))
   );
+}
+
+/** 公開のホスト名か。IP アドレスや、LAN の中だけの名前は断る */
+export function isPublicHostname(host: string): boolean {
+  const tld = host.slice(host.lastIndexOf(".") + 1);
+  return isHostname(host) && /^[a-z]/.test(tld) && !PRIVATE_SUFFIXES.has(tld);
 }
 
 /**

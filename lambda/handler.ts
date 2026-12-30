@@ -1,6 +1,12 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 
-import { detectImageType, isPublicHostname, isSameSiteUrl, MAX_ICON_BYTES } from "./validate";
+import {
+  detectImageType,
+  isHostname,
+  isPublicHostname,
+  isSameSiteUrl,
+  MAX_ICON_BYTES,
+} from "./validate";
 
 /** API Gateway（HTTP API、ペイロード 2.0）のイベントのうち、使うものだけ */
 export interface RegisterEvent {
@@ -68,6 +74,7 @@ function parseIconUrl(body: Buffer, host: string): URL | null {
  *   画像そのものは受け取らないので、誰が呼んでも、そのサイト自身の画像しか登録されない。
  * - 鍵あり: 本文は画像そのもの。`?kind=custom` なら `icon` フィールドの画像として優先する。
  *
+ * LAN の中だけのホストは、鍵ありの `kind=custom` に限って受け付ける。
  * ホスト名は保管庫の内容なので、ログに出さない。
  */
 export function createHandler(deps: Dependencies) {
@@ -77,11 +84,13 @@ export function createHandler(deps: Dependencies) {
       return respond(401, "unauthorized");
     }
     const host = event.pathParameters?.host ?? "";
-    if (!isPublicHostname(host)) {
+    const kind = event.queryStringParameters?.kind ?? "auto";
+    const isPublic = isPublicHostname(host);
+    const isChosenByOwner = authorization != null && kind === "custom";
+    if (!isPublic && !(isChosenByOwner && isHostname(host))) {
       return respond(400, "invalid-host");
     }
     const body = Buffer.from(event.body ?? "", event.isBase64Encoded ? "base64" : "utf8");
-    const kind = event.queryStringParameters?.kind ?? "auto";
 
     if (authorization != null) {
       if (kind !== "auto" && kind !== "custom") {
@@ -93,11 +102,13 @@ export function createHandler(deps: Dependencies) {
       // 公式は、反応しないサイトにはいつまでも 503 や時間切れを返す。利用者が選んだ画像なら、
       // 公式が答えられないときは登録する。自動で見つけた画像では、公式が全体に不調のときに
       // 公式にあるものまで登録しないよう、エラーのまま返して後で送り直させる
-      return register(host, body, kind, () =>
-        kind === "custom"
-          ? deps.officialHasIcon(host).catch(() => false)
-          : deps.officialHasIcon(host),
-      );
+      return register(host, body, kind, async () => {
+        if (!isPublic) {
+          return false; // 公式にあるはずがないので、LAN の中の名前を公式に伝えない
+        }
+        const official = deps.officialHasIcon(host);
+        return kind === "custom" ? official.catch(() => false) : official;
+      });
     }
 
     if (kind !== "auto") {
