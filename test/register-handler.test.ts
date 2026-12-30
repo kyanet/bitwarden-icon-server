@@ -138,7 +138,7 @@ test("公式が答えられないとき、icon フィールドの画像だけは
   const { handler, saved } = setup({ official: new Error("503") });
   await assert.rejects(handler(keyed()));
   await assert.rejects(handler(anonymous()));
-  assert.deepEqual(saved, []);
+  assert.equal(saved.length, 0);
   const custom = keyed({ queryStringParameters: { kind: "custom" } });
   assert.equal((await handler(custom)).statusCode, 201);
   assert.equal(saved[0].source, "custom");
