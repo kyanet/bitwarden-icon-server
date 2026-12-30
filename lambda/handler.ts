@@ -90,7 +90,14 @@ export function createHandler(deps: Dependencies) {
       if (body.length > MAX_ICON_BYTES) {
         return respond(413, "too-large");
       }
-      return register(host, body, kind, () => deps.officialHasIcon(host));
+      // 公式は、反応しないサイトにはいつまでも 503 や時間切れを返す。利用者が選んだ画像なら、
+      // 公式が答えられないときは登録する。自動で見つけた画像では、公式が全体に不調のときに
+      // 公式にあるものまで登録しないよう、エラーのまま返して後で送り直させる
+      return register(host, body, kind, () =>
+        kind === "custom"
+          ? deps.officialHasIcon(host).catch(() => false)
+          : deps.officialHasIcon(host),
+      );
     }
 
     if (kind !== "auto") {

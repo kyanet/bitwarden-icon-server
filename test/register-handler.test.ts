@@ -15,7 +15,7 @@ const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3
 const ICON_URL = "https://www.example.com/favicon.ico";
 
 interface Options {
-  official?: boolean;
+  official?: boolean | Error;
   key?: string | null;
   fetched?: Uint8Array | null;
   saveResult?: "registered" | "updated" | "exists";
@@ -26,7 +26,11 @@ function setup(options: Options = {}) {
   const saved: { host: string; body: Buffer; contentType: string; source: IconSource }[] = [];
   const deps: Dependencies = {
     getKey: async () => (options.key === undefined ? KEY : options.key),
-    officialHasIcon: async () => (calls.push("official"), options.official ?? false),
+    officialHasIcon: async () => {
+      calls.push("official");
+      if (options.official instanceof Error) throw options.official;
+      return options.official ?? false;
+    },
     fetchIcon: async (host, url, maxBytes) => {
       calls.push(`fetch ${host} ${url} ${maxBytes}`);
       return options.fetched === undefined ? PNG : options.fetched;
@@ -128,6 +132,16 @@ test("公式にあるホストは、鍵の有無にかかわらず登録しな�
   assert.equal((await handler(keyed())).body, '{"result":"official"}');
   assert.equal((await handler(anonymous())).body, '{"result":"official"}');
   assert.deepEqual(saved, []);
+});
+
+test("公式が答えられないとき、icon フィールドの画像だけは登録する", async () => {
+  const { handler, saved } = setup({ official: new Error("503") });
+  await assert.rejects(handler(keyed()));
+  await assert.rejects(handler(anonymous()));
+  assert.deepEqual(saved, []);
+  const custom = keyed({ queryStringParameters: { kind: "custom" } });
+  assert.equal((await handler(custom)).statusCode, 201);
+  assert.equal(saved[0].source, "custom");
 });
 
 test("登録済み、置き換えの結果を返す", async () => {
